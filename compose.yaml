@@ -1,0 +1,14 @@
+services:
+  futures-monitor:
+    build: .
+    container_name: binance-futures-monitor
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8000"
+    environment:
+      DB_PATH: /data/monitor.db
+      LOG_LEVEL: INFO
+    volumes:
+      - monitor_data:/data
+volumes:
+  monitor_data:
