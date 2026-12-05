@@ -254,7 +254,7 @@ def home(request:Request):
         rows=[dict(x) for x in c.execute("SELECT * FROM watchlist ORDER BY CASE stage WHEN 'SHORT SIGNAL' THEN 0 WHEN 'SHORT WATCH' THEN 1 WHEN 'PUMP DETECTED' THEN 2 ELSE 3 END, change_24h DESC")]
         rt=dict(c.execute("SELECT * FROM runtime WHERE id=1").fetchone())
         history=c.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
-    labels={"SHORT SIGNAL":"Сигнал на возможный SHORT","SHORT WATCH":"Наблюдение для SHORT",
+    labels={"SHORT SIGNAL":"Сигнал на возможный шорт","SHORT WATCH":"Наблюдение: возможен шорт",
             "PUMP DETECTED":"Памп подтверждён","PUMP ANALYSIS":"Анализ пампа"}
     return templates.TemplateResponse("index.html",{"request":request,"rows":rows,
         "runtime":rt,"history_count":history,"stage_labels":labels})
@@ -287,7 +287,7 @@ def coin_detail(request:Request,symbol:str):
             "SELECT * FROM observations WHERE symbol=? ORDER BY observed_at DESC LIMIT 288",(symbol,))]
     if not item:
         return HTMLResponse("Монета не найдена в текущем списке наблюдения",status_code=404)
-    labels={"SHORT SIGNAL":"Сигнал на возможный SHORT","SHORT WATCH":"Наблюдение для SHORT",
+    labels={"SHORT SIGNAL":"Сигнал на возможный шорт","SHORT WATCH":"Наблюдение: возможен шорт",
             "PUMP DETECTED":"Памп подтверждён","PUMP ANALYSIS":"Анализ пампа"}
     return templates.TemplateResponse("coin.html",{"request":request,"coin":dict(item),
         "history":history,"stage_labels":labels})
