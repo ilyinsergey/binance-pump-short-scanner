@@ -55,6 +55,9 @@ def init():
             id INTEGER PRIMARY KEY CHECK(id=1), last_scan TEXT, last_error TEXT,
             is_running INTEGER DEFAULT 0, scanned INTEGER DEFAULT 0, checked INTEGER DEFAULT 0)""")
         c.execute("INSERT OR IGNORE INTO runtime(id) VALUES(1)")
+        runtime_cols = {r["name"] for r in c.execute("PRAGMA table_info(runtime)")}
+        if "checked" not in runtime_cols:
+            c.execute("ALTER TABLE runtime ADD COLUMN checked INTEGER DEFAULT 0")
         # Upgrade the database created by the first web-panel release.
         cols = {r["name"] for r in c.execute("PRAGMA table_info(watchlist)")}
         additions = {"change_24h":"REAL","change_4h":"REAL","change_1h":"REAL",
@@ -266,7 +269,7 @@ def save_settings(
     with conn() as c:
         c.execute("""UPDATE settings SET growth_24h=?,growth_4h=?,growth_1h=?,growth_15m=?,growth_5m=?,
         min_volume=?,rsi_level=?,funding_level=?,oi_growth=?,scan_interval=? WHERE id=1""",
-        (growth_24h,growth_4h,growth_1h,growth_15m,growth_5m,min_volume,rsi_level,funding_level,oi_growth,scan_interval))
+        (growth_24h,growth_4h,growth_1h,growth_15m,growth_5m,min_volume,rsi_level,funding_level/100,oi_growth,scan_interval))
     return RedirectResponse("/",303)
 
 @app.post("/scan")
