@@ -265,7 +265,7 @@ def shutdown():
 @app.get("/",response_class=HTMLResponse)
 def home(request:Request):
     with conn() as c:
-        rows=[dict(x) for x in c.execute("SELECT * FROM watchlist ORDER BY CASE stage WHEN 'SHORT SIGNAL' THEN 0 WHEN 'SHORT WATCH' THEN 1 WHEN 'PUMP DETECTED' THEN 2 ELSE 3 END, change_24h DESC")]
+        rows=[dict(x) for x in c.execute("SELECT * FROM watchlist WHERE stage IS NOT NULL AND stage!='' ORDER BY CASE stage WHEN 'SHORT SIGNAL' THEN 0 WHEN 'SHORT WATCH' THEN 1 WHEN 'PUMP DETECTED' THEN 2 ELSE 3 END, change_24h DESC")]
         rt=dict(c.execute("SELECT * FROM runtime WHERE id=1").fetchone())
         history=c.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
     labels={"SHORT SIGNAL":"Сигнал на возможный шорт","SHORT WATCH":"Наблюдение: возможен шорт",
