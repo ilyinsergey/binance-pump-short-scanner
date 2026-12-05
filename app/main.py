@@ -44,7 +44,7 @@ def init():
             symbol TEXT PRIMARY KEY, price REAL, change_24h REAL, change_4h REAL,
             change_1h REAL, change_15m REAL, change_5m REAL, volume REAL,
             rsi REAL, ema9 REAL, ema21 REAL, funding REAL, oi_change REAL,
-            stage TEXT, reasons TEXT, detected_at TEXT, updated_at TEXT)""")
+            stage TEXT, reasons TEXT, trigger_reason TEXT, detected_at TEXT, updated_at TEXT)""")
         c.execute("""CREATE TABLE IF NOT EXISTS observations(
             id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT, observed_at TEXT,
             price REAL, change_24h REAL, change_4h REAL, change_1h REAL,
@@ -62,7 +62,7 @@ def init():
         additions = {"change_24h":"REAL","change_4h":"REAL","change_1h":"REAL",
             "change_15m":"REAL","change_5m":"REAL","rsi":"REAL","ema9":"REAL",
             "ema21":"REAL","funding":"REAL","oi_change":"REAL","stage":"TEXT",
-            "reasons":"TEXT","detected_at":"TEXT","updated_at":"TEXT"}
+            "reasons":"TEXT","trigger_reason":"TEXT","detected_at":"TEXT","updated_at":"TEXT"}
         for name, typ in additions.items():
             if name not in cols:
                 c.execute(f"ALTER TABLE watchlist ADD COLUMN {name} {typ}")
@@ -144,6 +144,12 @@ def analyze_symbol(symbol, ticker, funding_map, cfg):
         pump_any = any(changes[k] >= cfg["growth_"+k] for k in ("24h","4h","1h","15m","5m"))
         near_any = any(changes[k] >= cfg["growth_"+k]*0.8 for k in ("24h","4h","1h","15m","5m"))
         if volume < cfg["min_volume"] or not near_any: return {"symbol":symbol,"_status":"not_candidate"}
+        interval_names={"24h":"24 часа","4h":"4 часа","1h":"1 час","15m":"15 минут","5m":"5 минут"}
+        triggers=[(changes[k]/cfg["growth_"+k],k) for k in ("24h","4h","1h","15m","5m")
+                  if changes[k] >= cfg["growth_"+k]*0.8]
+        trigger_ratio,trigger_period=max(triggers)
+        trigger_reason=(f"Рост за {interval_names[trigger_period]}: "
+                        f"{changes[trigger_period]:+.2f}% (порог {cfg['growth_'+trigger_period]:.2f}%)")
         try:
             oi=api("/futures/data/openInterestHist",{"symbol":symbol,"period":"15m","limit":2})
             if len(oi)>=2:
@@ -172,7 +178,8 @@ def analyze_symbol(symbol, ticker, funding_map, cfg):
         return {"symbol":symbol,"price":price,"volume":volume,**{
             "change_"+k: v for k,v in changes.items()},
             "rsi":rsi_now,"ema9":e9,"ema21":e21,"funding":funding,
-            "oi_change":oi_change,"stage":stage,"reasons":", ".join(reasons) or "Ожидание подтверждений","_status":"candidate"}
+            "oi_change":oi_change,"stage":stage,"reasons":", ".join(reasons) or "Ожидание подтверждений",
+            "trigger_reason":trigger_reason,"_status":"candidate"}
     except Exception as e:
         log.warning("Analysis %s: %s",symbol,e)
         return {"symbol":symbol,"_status":"error"}
@@ -211,16 +218,16 @@ def scan():
         for x in results:
             old=c.execute("SELECT detected_at FROM watchlist WHERE symbol=?",(x["symbol"],)).fetchone()
             detected=old["detected_at"] if old and old["detected_at"] else now
-            c.execute("""INSERT INTO watchlist(symbol,price,change_24h,change_4h,change_1h,change_15m,change_5m,volume,rsi,ema9,ema21,funding,oi_change,stage,reasons,detected_at,updated_at)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            c.execute("""INSERT INTO watchlist(symbol,price,change_24h,change_4h,change_1h,change_15m,change_5m,volume,rsi,ema9,ema21,funding,oi_change,stage,reasons,trigger_reason,detected_at,updated_at)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(symbol) DO UPDATE SET price=excluded.price,change_24h=excluded.change_24h,
             change_4h=excluded.change_4h,change_1h=excluded.change_1h,change_15m=excluded.change_15m,
             change_5m=excluded.change_5m,volume=excluded.volume,rsi=excluded.rsi,ema9=excluded.ema9,
             ema21=excluded.ema21,funding=excluded.funding,oi_change=excluded.oi_change,
-            stage=excluded.stage,reasons=excluded.reasons,updated_at=excluded.updated_at""",
+            stage=excluded.stage,reasons=excluded.reasons,trigger_reason=excluded.trigger_reason,updated_at=excluded.updated_at""",
             (x["symbol"],x["price"],x["change_24h"],x["change_4h"],x["change_1h"],
              x["change_15m"],x["change_5m"],x["volume"],x["rsi"],x["ema9"],x["ema21"],
-             x["funding"],x["oi_change"],x["stage"],x["reasons"],detected,now))
+             x["funding"],x["oi_change"],x["stage"],x["reasons"],x["trigger_reason"],detected,now))
             c.execute("""INSERT INTO observations(symbol,observed_at,price,change_24h,change_4h,change_1h,change_15m,change_5m,volume,rsi,ema9,ema21,funding,oi_change,stage)
             VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (x["symbol"],now,x["price"],x["change_24h"],x["change_4h"],x["change_1h"],
