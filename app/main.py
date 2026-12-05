@@ -254,8 +254,10 @@ def home(request:Request):
         rows=[dict(x) for x in c.execute("SELECT * FROM watchlist ORDER BY CASE stage WHEN 'SHORT SIGNAL' THEN 0 WHEN 'SHORT WATCH' THEN 1 WHEN 'PUMP DETECTED' THEN 2 ELSE 3 END, change_24h DESC")]
         rt=dict(c.execute("SELECT * FROM runtime WHERE id=1").fetchone())
         history=c.execute("SELECT COUNT(*) FROM observations").fetchone()[0]
+    labels={"SHORT SIGNAL":"Сигнал на возможный SHORT","SHORT WATCH":"Наблюдение для SHORT",
+            "PUMP DETECTED":"Памп подтверждён","PUMP ANALYSIS":"Анализ пампа"}
     return templates.TemplateResponse("index.html",{"request":request,"rows":rows,
-        "runtime":rt,"settings":get_settings(),"history_count":history})
+        "runtime":rt,"history_count":history,"stage_labels":labels})
 
 @app.post("/settings")
 def save_settings(
@@ -270,7 +272,25 @@ def save_settings(
         c.execute("""UPDATE settings SET growth_24h=?,growth_4h=?,growth_1h=?,growth_15m=?,growth_5m=?,
         min_volume=?,rsi_level=?,funding_level=?,oi_growth=?,scan_interval=? WHERE id=1""",
         (growth_24h,growth_4h,growth_1h,growth_15m,growth_5m,min_volume,rsi_level,funding_level/100,oi_growth,scan_interval))
-    return RedirectResponse("/",303)
+    return RedirectResponse("/settings",303)
+
+@app.get("/settings",response_class=HTMLResponse)
+def settings_page(request:Request):
+    return templates.TemplateResponse("settings.html",{"request":request,"settings":get_settings()})
+
+@app.get("/coin/{symbol}",response_class=HTMLResponse)
+def coin_detail(request:Request,symbol:str):
+    symbol=symbol.upper()
+    with conn() as c:
+        item=c.execute("SELECT * FROM watchlist WHERE symbol=?",(symbol,)).fetchone()
+        history=[dict(x) for x in c.execute(
+            "SELECT * FROM observations WHERE symbol=? ORDER BY observed_at DESC LIMIT 288",(symbol,))]
+    if not item:
+        return HTMLResponse("Монета не найдена в текущем списке наблюдения",status_code=404)
+    labels={"SHORT SIGNAL":"Сигнал на возможный SHORT","SHORT WATCH":"Наблюдение для SHORT",
+            "PUMP DETECTED":"Памп подтверждён","PUMP ANALYSIS":"Анализ пампа"}
+    return templates.TemplateResponse("coin.html",{"request":request,"coin":dict(item),
+        "history":history,"stage_labels":labels})
 
 @app.post("/scan")
 def manual_scan():
