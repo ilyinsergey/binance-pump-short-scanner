@@ -123,10 +123,10 @@ def pct_from(candles, bars, current):
 def analyze_symbol(symbol, ticker, funding_map, cfg):
     try:
         candles = api("/fapi/v1/klines", {"symbol":symbol,"interval":"5m","limit":100})
-        if len(candles) < 30: return None
+        if len(candles) < 30: return {"symbol":symbol,"_status":"error"}
         price=float(ticker.get("lastPrice") or 0)
         volume=float(ticker.get("quoteVolume") or 0)
-        if price <= 0: return None
+        if price <= 0: return {"symbol":symbol,"_status":"error"}
         closes=[float(x[4]) for x in candles[:-1]]  # closed candles only
         lows=[float(x[3]) for x in candles[:-1]]
         rsi_now=rsi(closes)
@@ -143,7 +143,7 @@ def analyze_symbol(symbol, ticker, funding_map, cfg):
         oi_change=None
         pump_any = any(changes[k] >= cfg["growth_"+k] for k in ("24h","4h","1h","15m","5m"))
         near_any = any(changes[k] >= cfg["growth_"+k]*0.8 for k in ("24h","4h","1h","15m","5m"))
-        if volume < cfg["min_volume"] or not near_any: return None
+        if volume < cfg["min_volume"] or not near_any: return {"symbol":symbol,"_status":"not_candidate"}
         try:
             oi=api("/futures/data/openInterestHist",{"symbol":symbol,"period":"15m","limit":2})
             if len(oi)>=2:
@@ -172,10 +172,10 @@ def analyze_symbol(symbol, ticker, funding_map, cfg):
         return {"symbol":symbol,"price":price,"volume":volume,**{
             "change_"+k: v for k,v in changes.items()},
             "rsi":rsi_now,"ema9":e9,"ema21":e21,"funding":funding,
-            "oi_change":oi_change,"stage":stage,"reasons":", ".join(reasons) or "Ожидание подтверждений"}
+            "oi_change":oi_change,"stage":stage,"reasons":", ".join(reasons) or "Ожидание подтверждений","_status":"candidate"}
     except Exception as e:
         log.warning("Analysis %s: %s",symbol,e)
-        return None
+        return {"symbol":symbol,"_status":"error"}
 
 def scan():
     cfg=get_settings()
@@ -191,13 +191,21 @@ def scan():
     except Exception:
         funding_map={}
     results=[]
+    checked_symbols=[]
     # One 5m candle request per USDT perpetual; concurrent requests keep the cycle practical.
     with ThreadPoolExecutor(max_workers=12) as pool:
         futures=[pool.submit(analyze_symbol,sym,t,funding_map,cfg)
                  for sym,t in ticker_map.items()]
         for f in as_completed(futures):
-            item=f.result()
-            if item: results.append(item)
+            try:
+                item=f.result()
+                if not item or item.get("_status")=="error":
+                    continue
+                checked_symbols.append(item["symbol"])
+                if item.get("_status")=="candidate":
+                    results.append(item)
+            except Exception as e:
+                log.warning("Worker failed: %s",e)
     now=datetime.now(timezone.utc).isoformat()
     with conn() as c:
         for x in results:
@@ -218,11 +226,17 @@ def scan():
             (x["symbol"],now,x["price"],x["change_24h"],x["change_4h"],x["change_1h"],
              x["change_15m"],x["change_5m"],x["volume"],x["rsi"],x["ema9"],x["ema21"],
              x["funding"],x["oi_change"],x["stage"]))
-        # Retain rolling 90-day history and remove inactive watchlist entries after 24h.
+        # Remove only symbols successfully analyzed in this cycle that no longer qualify.
+        # Per-symbol API failures are excluded from checked_symbols and therefore preserved.
+        active_symbols={x["symbol"] for x in results}
+        for symbol in checked_symbols:
+            if symbol not in active_symbols:
+                c.execute("DELETE FROM watchlist WHERE symbol=?",(symbol,))
+        # Remove legacy rows with no stage; observation history remains untouched.
+        c.execute("DELETE FROM watchlist WHERE stage IS NULL OR stage=''")
+        # Retain rolling 90-day observation history.
         cutoff=(datetime.now(timezone.utc)-timedelta(days=90)).isoformat()
         c.execute("DELETE FROM observations WHERE observed_at < ?",(cutoff,))
-        stale=(datetime.now(timezone.utc)-timedelta(hours=24)).isoformat()
-        c.execute("DELETE FROM watchlist WHERE updated_at < ?",(stale,))
     set_runtime(last_scan=now,last_error=None,is_running=1,scanned=len(results),checked=len(ticker_map))
 
 def scanner_loop():
