@@ -40,7 +40,6 @@ def init():
             id INTEGER PRIMARY KEY CHECK(id=1), growth_24h REAL, growth_4h REAL,
             growth_1h REAL, growth_15m REAL, growth_5m REAL, min_volume REAL,
             rsi_level REAL, funding_level REAL, oi_growth REAL, scan_interval INTEGER)""")
-        c.execute("INSERT OR IGNORE INTO settings(id,growth_24h,growth_4h,growth_1h,growth_15m,growth_5m,min_volume,rsi_level,funding_level,oi_growth,scan_interval) VALUES(1,100,35,20,10,5,1000000,75,0.0003,5,60)")
         c.execute("""CREATE TABLE IF NOT EXISTS watchlist(
             symbol TEXT PRIMARY KEY, price REAL, change_24h REAL, change_4h REAL,
             change_1h REAL, change_15m REAL, change_5m REAL, volume REAL,
@@ -73,6 +72,7 @@ def init():
                 typ = "INTEGER" if name == "scan_interval" else "REAL"
                 c.execute(f"ALTER TABLE settings ADD COLUMN {name} {typ}")
                 c.execute(f"UPDATE settings SET {name}=? WHERE id=1", (value,))
+        c.execute("INSERT OR IGNORE INTO settings(id,growth_24h,growth_4h,growth_1h,growth_15m,growth_5m,min_volume,rsi_level,funding_level,oi_growth,scan_interval) VALUES(1,100,35,20,10,5,1000000,75,0.0003,5,60)")
 
 def get_settings():
     with conn() as c:
